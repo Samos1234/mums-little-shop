@@ -13,40 +13,65 @@ ones (eBay, Google, Resend, Neon).
 
 ## 0. What you already have
 
-Local development is fully working against a throwaway local Postgres
-database and demo/seed data:
+The database is a real Neon Postgres project — **"Mothers App"**
+(`icy-dew-26835956`, org `org-wispy-dream-54919363`, region
+`ap-southeast-2`/Sydney) — linked to this repo via the Neon CLI (see `.neon`
+and `neon.ts`). Local development runs against a **`dev` branch** of that same
+project (not the real `production` branch), so nothing you do locally can
+touch mum's eventual real data. The schema is applied and seeded with 5 demo
+orders.
 
 ```bash
 npm install
-npm run db:dev      # starts a local Postgres (keep this running in its own terminal)
-npm run db:migrate   # applies the schema
-npm run db:seed      # loads 5 demo orders
-npm run create-user   # creates a login — follow the prompts
 npm run dev
 ```
 
-Then visit `http://localhost:3000` and log in. None of this talks to real
-eBay/Gmail/Neon/Resend — it's all local and safe to experiment with.
+Then visit `http://localhost:3000` and log in (`demo@example.com` /
+`demo12345` — change this, see below). None of this talks to real
+eBay/Gmail/Resend yet — only the database is real so far.
 
-The rest of this guide is about replacing that with the real thing.
+The `dev` branch auto-expires 7 days after creation (see `neon.ts`'s branch
+policy). When it does, recreate it:
+```bash
+npx neon@latest checkout dev --create
+npx prisma migrate deploy --config prisma.config.ts
+npm run db:seed
+```
+
+The rest of this guide is about wiring up the remaining real accounts
+(eBay, Google, Resend) and deploying.
 
 ---
 
-## 1. Neon Postgres (production database)
+## 1. Neon Postgres — already linked
 
-1. Go to [neon.tech](https://neon.tech) and sign up (free tier is plenty for
-   this app's data volume).
-2. Create a new project — region `ap-southeast-2` (Sydney) if offered, for the
-   lowest latency from Vercel's Australian edge.
-3. On the project's **Connection Details** panel, copy two connection strings:
-   - **Pooled connection** (has `-pooler` in the hostname) → this is
-     `DATABASE_URL`.
-   - **Direct connection** (no `-pooler`) → this is `DIRECT_DATABASE_URL`.
-4. Both strings need `?sslmode=require` at the end — Neon's UI usually
-   includes it already.
+Nothing to do here — this repo is already linked to the real Neon project
+above. For reference, this is how it got set up (useful if you ever need to
+redo it, e.g. in a fresh clone):
 
-You won't run migrations against Neon until step 7, after the Vercel project
-exists (so `DIRECT_DATABASE_URL` is available there too).
+```bash
+npx neon@latest login     # one-time browser sign-in
+npx neon@latest init -y --agent claude-code \
+  --org-id org-wispy-dream-54919363 --project-id icy-dew-26835956
+npx neon@latest checkout dev --create   # isolated branch for local dev
+```
+
+`neon init` wrote `neon.ts` (Neon's infrastructure-as-code file — leave it
+alone unless you're adding Neon Auth/Storage/Functions later), added
+`@neon/config`/`@neon/env`, and pulled `DATABASE_URL`/`DATABASE_URL_UNPOOLED`
+into `.env.local`. It also installed the Neon Claude Code plugin (skills +
+an MCP server at `https://mcp.neon.tech/mcp`) at the user level — restart
+Claude Code and authorize it via `/mcp` if you want to drive Neon from chat
+instead of the CLI.
+
+### Deploying the real "production" branch (step 7 below)
+
+When you deploy to Vercel, **don't** point it at the `dev` branch. Use the
+project's `production` branch instead — either set Vercel's env vars to the
+`production` branch's connection strings (`neon branches list` /
+`console.neon.tech` to find them), or run `neon checkout production` locally
+just long enough to copy the values, then switch back to `dev`
+(`neon checkout dev`).
 
 ---
 
@@ -218,9 +243,13 @@ machine.
 2. Framework preset: Next.js (auto-detected).
 3. Before the first deploy, add every environment variable from
    `.env.local` under **Settings → Environment Variables** (Production
-   environment). That's: `DATABASE_URL`, `DIRECT_DATABASE_URL`,
-   `AUTH_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET`, `APP_BASE_URL`,
-   `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_REDIRECT_URI`,
+   environment), **except** use the `production` branch's `DATABASE_URL` /
+   `DATABASE_URL_UNPOOLED` instead of the `dev` branch's — run
+   `npx neon@latest checkout production` locally first to pull those values
+   into `.env.local` temporarily (then `npx neon@latest checkout dev` to
+   switch back once you've copied them). The full variable list: `DATABASE_URL`,
+   `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET`,
+   `APP_BASE_URL`, `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_REDIRECT_URI`,
    `EBAY_ENVIRONMENT`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
    `GOOGLE_REDIRECT_URI`, `GMAIL_RECEIPT_LABEL`, `RESEND_API_KEY`,
    `EMAIL_FROM`, `NOTIFICATION_EMAIL`.
@@ -231,13 +260,13 @@ machine.
      connecting the integrations for real.
 4. Deploy.
 5. Once deployed, run the production migration **once**, from your own
-   machine, pointed at Neon:
+   machine, pointed at the `production` branch:
    ```bash
-   DIRECT_DATABASE_URL="<neon direct url>" npx prisma migrate deploy
+   DATABASE_URL_UNPOOLED="<production branch's unpooled url>" npx prisma migrate deploy --config prisma.config.ts
    ```
 6. Create mum's real login against the production database:
    ```bash
-   DATABASE_URL="<neon pooled url>" npm run create-user
+   DATABASE_URL="<production branch's pooled url>" npm run create-user -- --email=mum@example.com --name="Mum" --password="a-strong-password"
    ```
 7. Vercel's free (Hobby) tier only allows **once-per-day** cron jobs — this
    is already accounted for in [vercel.json](vercel.json) (`/api/cron/daily`
@@ -268,10 +297,12 @@ machine.
 - **Financial tracking start date** is 1 Dec 2026 (`Settings.financialTrackingStartDate`
   in the database) — the first eBay sync will pull everything from that date
   forward. If this ever needs changing, it's a single row in the `Settings`
-  table (`npm run db:studio` against the production `DIRECT_DATABASE_URL`).
+  table (`npx neon@latest checkout production && npm run db:studio`, then
+  `npx neon@latest checkout dev` to switch back).
 - **eBay refresh tokens** don't expire on a fixed schedule the way Google's
   do, but if eBay ever reports an auth error, just reconnect from Settings.
 - **Unparsed AusPost receipts** show up as `EmailReceipt` rows with
   `parseStatus: UNMATCHED` or `FAILED` rather than being silently dropped —
   worth an occasional look via `npm run db:studio` if postage costs seem to
   be going "Pending" more than expected.
+- **Neon dashboard**: [console.neon.tech/app/projects/icy-dew-26835956](https://console.neon.tech/app/projects/icy-dew-26835956).

@@ -9,24 +9,25 @@ entering each sold item's purchase cost.
 
 ## Local development
 
+The database is a Neon Postgres project linked to this repo (see
+`.neon`/`neon.ts`); local dev runs against its own `dev` branch so it never
+touches real data. Already set up, with demo orders seeded:
+
 ```bash
 npm install
-npm run db:dev       # starts a local Postgres (leave running in its own terminal)
-npm run db:migrate    # applies the schema
-npm run db:seed       # loads demo orders
-npm run create-user    # creates a login
 npm run dev
 ```
 
-Then open `http://localhost:3000` and log in with the account you just
-created. This runs entirely against local demo data — no real eBay/Gmail
-account is touched.
+Then open `http://localhost:3000` and log in (`demo@example.com` /
+`demo12345`). No real eBay/Gmail/Resend account is touched yet — only the
+database is real so far. See [SETUP.md](SETUP.md#0-what-you-already-have) if
+the `dev` branch has expired and needs recreating.
 
 ## Deploying for real
 
 See [SETUP.md](SETUP.md) for creating the real eBay Developer app, Google
-Cloud OAuth app (for reading Australia Post receipt emails), Neon database,
-Resend account, and deploying to Vercel.
+Cloud OAuth app (for reading Australia Post receipt emails), Resend account,
+and deploying to Vercel against the Neon project's `production` branch.
 
 ## Stack
 
