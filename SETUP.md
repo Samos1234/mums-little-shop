@@ -196,10 +196,10 @@ page `Postage cost` field on that order.
    ```
    RESEND_API_KEY="re_..."
    EMAIL_FROM="Mum's Little Shop <reports@yourdomain.com>"
-   NOTIFICATION_EMAIL="mums-real-email@example.com"
    ```
-   (`NOTIFICATION_EMAIL` can also be changed later from the in-app Settings
-   page without redeploying.)
+5. Where the summary actually gets sent is set from the **in-app Settings
+   page** after logging in (stored in the database, not an env var) — do
+   this once the app is deployed and mum's login exists (step 7).
 
 ---
 
@@ -249,10 +249,11 @@ machine.
    into `.env.local` temporarily (then `npx neon@latest checkout dev` to
    switch back once you've copied them). The full variable list: `DATABASE_URL`,
    `DATABASE_URL_UNPOOLED`, `AUTH_SECRET`, `ENCRYPTION_KEY`, `CRON_SECRET`,
-   `APP_BASE_URL`, `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_REDIRECT_URI`,
-   `EBAY_ENVIRONMENT`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-   `GOOGLE_REDIRECT_URI`, `GMAIL_RECEIPT_LABEL`, `RESEND_API_KEY`,
-   `EMAIL_FROM`, `NOTIFICATION_EMAIL`.
+   `EBAY_ACCOUNT_DELETION_TOKEN`, `APP_BASE_URL`, `EBAY_CLIENT_ID`,
+   `EBAY_CLIENT_SECRET`, `EBAY_REDIRECT_URI`, `EBAY_ENVIRONMENT`,
+   `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`,
+   `GMAIL_RECEIPT_LABEL`, `RESEND_API_KEY`, `EMAIL_FROM`. (There's no
+   `NOTIFICATION_EMAIL` var — that's set from the in-app Settings page, step 8.)
    - Set `APP_BASE_URL` to the real `https://<your-vercel-domain>` — not
      `localhost`.
    - Update `EBAY_REDIRECT_URI`'s RuName (step 2) and `GOOGLE_REDIRECT_URI`
@@ -273,22 +274,56 @@ machine.
    at 20:00 UTC = 7am or 8am Melbourne time depending on DST). That single
    daily run does both the eBay/Gmail sync and sends the summary email, so
    no separate paid cron add-on is needed.
-8. Log in at the production URL, go to **Settings**, and connect eBay and
-   Gmail for real (mum does the OAuth consent on eBay's and Google's own
-   sites — this app never sees her password).
+8. **Finish eBay's Marketplace Account Deletion step** (required before eBay
+   activates the production keyset — see "eBay Marketplace Account Deletion
+   webhook" below) — this needs the real domain, which is why it waited
+   until now.
+9. Log in at the production URL, go to **Settings**, set the notification
+   email, and connect eBay and Gmail for real (mum does the OAuth consent on
+   eBay's and Google's own sites — this app never sees her password).
+
+---
+
+## eBay Marketplace Account Deletion webhook
+
+eBay disables a new production keyset until the developer either subscribes
+to "Marketplace Account Deletion/Closure" notifications or is granted an
+exemption. **The exemption doesn't apply here** — it's only for apps that
+store no eBay data at all, and this app stores orders, buyer usernames, and
+raw order payloads to compute profit. So this app subscribes instead: see
+[the webhook route](src/app/api/webhooks/ebay/account-deletion/[token]/route.ts),
+which answers eBay's URL-ownership challenge and, when eBay notifies it that
+a buyer deleted their account, clears that buyer's username and raw payload
+from this app's orders (never the order/profit data itself).
+
+To register it, once deployed with a real domain:
+
+1. In the eBay Developer Portal, go to your app's **Application Keys**
+   page → click **Notifications** next to the production App ID.
+2. Select **Marketplace Account Deletion**.
+3. Alert email: your own email (eBay only uses it to warn if the endpoint
+   goes down).
+4. Notification endpoint URL:
+   `https://<your-vercel-domain>/api/webhooks/ebay/account-deletion/<EBAY_ACCOUNT_DELETION_TOKEN value>`
+5. Verification token: the same `EBAY_ACCOUNT_DELETION_TOKEN` value.
+6. Click **Save** — eBay immediately sends a GET challenge to the URL; if it
+   succeeds, the keyset activates. If it fails, double-check the URL/token
+   match exactly what's in Vercel's env vars and that the deploy succeeded.
 
 ---
 
 ## 8. Verify before handing it over
 
 - [ ] Log in at the production URL with mum's login.
+- [ ] eBay's Application Keys page shows the production keyset as active
+      (not "disabled").
 - [ ] Connect eBay in Settings — confirm the "Sync now" button pulls in real
       recent orders.
 - [ ] Connect Gmail in Settings.
 - [ ] Open a recent real order, enter an item cost, confirm profit
       recalculates.
-- [ ] Check tomorrow morning that the daily summary email arrives at
-      `NOTIFICATION_EMAIL`.
+- [ ] Set the notification email in Settings, then check tomorrow morning
+      that the daily summary email arrives.
 - [ ] Confirm the dashboard's financial-year and month figures look sane
       against what mum expects from her actual sales.
 

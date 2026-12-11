@@ -26,14 +26,13 @@ export const EBAY_FULFILLMENT_BASE = isSandbox
 export const EBAY_FINANCES_BASE = "https://apiz.ebay.com/sell/finances/v1";
 
 // Read-only scopes only — this app never creates listings, ships, or issues refunds via eBay's API.
-// sell.finances.earnings.read is referenced by getOrderEarnings in the spec's security block but,
-// confusingly, isn't declared in its top-level scopes list. Requesting it alongside sell.finances
-// is the best reading of the spec available right now, but it's unconfirmed — if the OAuth consent
-// step errors on it, drop it and rely on sell.finances alone, then re-test getOrderEarnings.
+// sell.finances.earnings.read was dropped: eBay's live OAuth consent screen rejected the whole
+// authorize request with a generic invalid_request error when it was included, confirming it's not
+// actually a grantable top-level scope despite appearing in the Finances API spec's security block.
+// getOrderEarnings works fine under sell.finances alone.
 export const EBAY_SCOPES = [
   "https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly",
   "https://api.ebay.com/oauth/api_scope/sell.finances",
-  "https://api.ebay.com/oauth/api_scope/sell.finances.earnings.read",
 ].join(" ");
 
 // Required by the Finances API on every call. EBAY_AU covers an Australian seller's listings.
