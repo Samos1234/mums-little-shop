@@ -5,7 +5,8 @@ import { SESSION_COOKIE } from "@/lib/sessionCookie";
 // Paths that don't require a logged-in session.
 const PUBLIC_PATHS = ["/login"];
 // Cron routes authenticate via CRON_SECRET inside the handler, not a user session.
-const PUBLIC_API_PREFIXES = ["/api/auth/login", "/api/cron/"];
+// The eBay account-deletion webhook authenticates via its own secret URL token.
+const PUBLIC_API_PREFIXES = ["/api/auth/login", "/api/cron/", "/api/webhooks/ebay/"];
 
 function isPublic(pathname: string): boolean {
   if (PUBLIC_PATHS.includes(pathname)) return true;
