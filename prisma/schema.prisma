@@ -1,0 +1,261 @@
+// Mum's Little Shop — data model
+// Money is stored as Decimal(12,2) in AUD. Costs that are not yet known
+// (e.g. an item cost not entered, or postage not yet matched) are left
+// null rather than defaulted to 0, so profit calculations can distinguish
+// "zero cost" from "unknown cost" and never fabricate a number.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// --- Auth -------------------------------------------------------------
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime @default(now())
+}
+
+// --- Marketplace sales --------------------------------------------------
+
+enum Marketplace {
+  EBAY
+  DEPOP // reserved for a future phase; not populated yet
+}
+
+enum OrderStatus {
+  AWAITING_SHIPMENT
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+model Order {
+  id                    String      @id @default(cuid())
+  marketplace           Marketplace @default(EBAY)
+  marketplaceOrderId    String
+  buyerUsername         String?
+  orderDate             DateTime
+  status                OrderStatus @default(AWAITING_SHIPMENT)
+
+  // Dispatch tracking
+  handlingTimeDays      Int?
+  dispatchByDate        DateTime?
+  dispatchedDate        DateTime?
+  deliveredDate         DateTime?
+  trackingNumber        String?
+  carrier               String?
+
+  // Money (as charged / reported by the marketplace)
+  itemSubtotalAmount    Decimal     @db.Decimal(12, 2)
+  shippingChargedAmount Decimal     @db.Decimal(12, 2) @default(0)
+  totalAmount           Decimal     @db.Decimal(12, 2)
+  currency              String      @default("AUD")
+
+  rawPayload            Json?
+
+  createdAt             DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+
+  lineItems             LineItem[]
+  fees                  Fee[]
+  postage               Postage?
+  refunds               Refund[]
+  emailReceipts         EmailReceipt[]
+
+  @@unique([marketplace, marketplaceOrderId])
+  @@index([status])
+  @@index([orderDate])
+}
+
+model LineItem {
+  id                    String    @id @default(cuid())
+  orderId               String
+  order                 Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  marketplaceLineItemId String?
+  title                 String
+  sku                   String?
+  quantity              Int       @default(1)
+  unitPriceAmount       Decimal   @db.Decimal(12, 2)
+
+  // The one recurring manual task: what the item cost to acquire.
+  itemCostAmount        Decimal?  @db.Decimal(12, 2)
+  itemCostEnteredAt      DateTime?
+  category               String? // free text: clothing / puzzle / accessory / misc
+
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@unique([orderId, marketplaceLineItemId])
+  @@index([orderId])
+}
+
+// --- Fees, postage, refunds ---------------------------------------------
+
+enum FeeType {
+  FINAL_VALUE_FEE
+  AD_FEE
+  OTHER_FEE
+}
+
+enum FeeSource {
+  EBAY_API
+  MANUAL
+}
+
+model Fee {
+  id          String    @id @default(cuid())
+  orderId     String
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  type        FeeType
+  amount      Decimal   @db.Decimal(12, 2)
+  description String?
+  source      FeeSource @default(EBAY_API)
+
+  createdAt   DateTime  @default(now())
+
+  @@index([orderId])
+}
+
+enum PostageSource {
+  EBAY_LABEL     // cost known directly from the eBay Finances API
+  AUSPOST_EMAIL  // cost parsed from a forwarded/labelled Australia Post receipt email
+  MANUAL         // mum typed it in herself
+  UNKNOWN        // not yet known — must NOT be treated as $0 anywhere in profit calcs
+}
+
+model Postage {
+  id             String        @id @default(cuid())
+  orderId        String        @unique
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  cost           Decimal?      @db.Decimal(12, 2)
+  source         PostageSource @default(UNKNOWN)
+  carrier        String?
+  trackingNumber String?
+  purchasedAt    DateTime?
+
+  matchedReceiptId String?     @unique
+  matchedReceipt   EmailReceipt? @relation(fields: [matchedReceiptId], references: [id])
+
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model Refund {
+  id         String    @id @default(cuid())
+  orderId    String
+  order      Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  amount     Decimal   @db.Decimal(12, 2)
+  reason     String?
+  refundDate DateTime
+  source     FeeSource @default(EBAY_API)
+
+  createdAt  DateTime  @default(now())
+
+  @@index([orderId])
+}
+
+// --- Australia Post receipt ingestion (Gmail) ----------------------------
+
+enum ReceiptParseStatus {
+  PENDING
+  MATCHED
+  UNMATCHED
+  FAILED
+}
+
+model EmailReceipt {
+  id                     String             @id @default(cuid())
+  gmailMessageId         String             @unique
+  receivedAt             DateTime
+  subject                String?
+
+  extractedCostAmount    Decimal?           @db.Decimal(12, 2)
+  extractedTrackingNumber String?
+
+  parseStatus            ReceiptParseStatus @default(PENDING)
+  parseError             String?
+
+  // kept minimal and only as long as needed to debug a mismatch — not the full email body
+  rawSnippet             String?
+
+  matchedOrderId         String?
+  matchedOrder           Order?             @relation(fields: [matchedOrderId], references: [id])
+  postage                Postage?
+
+  processedAt            DateTime?
+  createdAt              DateTime           @default(now())
+
+  @@index([parseStatus])
+}
+
+// --- Integrations & operational logs -------------------------------------
+
+enum IntegrationProvider {
+  EBAY
+  GMAIL
+}
+
+model IntegrationCredential {
+  id                    String              @id @default(cuid())
+  provider              IntegrationProvider @unique
+  encryptedRefreshToken String
+  accountLabel          String?
+  scopes                String?
+  connectedAt           DateTime            @default(now())
+  lastUsedAt            DateTime?
+  lastError             String?
+}
+
+enum SyncIntegration {
+  EBAY
+  GMAIL
+}
+
+enum SyncStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+model SyncLog {
+  id              String          @id @default(cuid())
+  integration     SyncIntegration
+  startedAt       DateTime        @default(now())
+  finishedAt      DateTime?
+  status          SyncStatus      @default(RUNNING)
+  recordsProcessed Int            @default(0)
+  errorMessage    String?
+
+  @@index([integration, startedAt])
+}
+
+model DailySummary {
+  id             String   @id @default(cuid())
+  summaryDate    DateTime @unique // the Melbourne calendar date this summary covers (stored at midnight UTC of that date)
+  sentAt         DateTime @default(now())
+  recipientEmail String
+  statsSnapshot  Json
+}
+
+// --- Settings (single row) ------------------------------------------------
+
+model Settings {
+  id                          Int      @id @default(1)
+  notificationEmail           String
+  financialTrackingStartDate  DateTime @default("2026-12-01T00:00:00.000Z")
+  updatedAt                   DateTime @updatedAt
+}

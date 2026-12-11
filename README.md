@@ -1,36 +1,35 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Mum's Little Shop
 
-## Getting Started
+*Your personal selling helper.*
 
-First, run the development server:
+A private financial tracker for an eBay second-hand reselling side hustle:
+automatic sales/fee/postage import, profit calculation, dispatch reminders,
+and a daily morning summary email. Built so the only regular manual task is
+entering each sold item's purchase cost.
+
+## Local development
 
 ```bash
+npm install
+npm run db:dev       # starts a local Postgres (leave running in its own terminal)
+npm run db:migrate    # applies the schema
+npm run db:seed       # loads demo orders
+npm run create-user    # creates a login
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then open `http://localhost:3000` and log in with the account you just
+created. This runs entirely against local demo data — no real eBay/Gmail
+account is touched.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploying for real
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+See [SETUP.md](SETUP.md) for creating the real eBay Developer app, Google
+Cloud OAuth app (for reading Australia Post receipt emails), Neon database,
+Resend account, and deploying to Vercel.
 
-## Learn More
+## Stack
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Next.js (App Router) · TypeScript · Tailwind CSS · Prisma/Postgres ·
+custom JWT auth · eBay Sell Fulfillment & Finances APIs · Gmail API ·
+Resend · Vercel Cron.

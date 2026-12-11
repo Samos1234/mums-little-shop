@@ -1,26 +1,64 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Deep forest green primary, soft off-white/light-green background, white cards. */
+  --forest-900: #10291c;
+  --forest-800: #163c28;
+  --forest-700: #1d4d32;
+  --forest-600: #276b43;
+  --forest-500: #358a56;
+  --forest-100: #e3eee5;
+  --forest-50: #f4f8f3;
+
+  --background: var(--forest-50);
+  --foreground: #1f2a24;
+  --foreground-muted: #5b6b61;
+
+  --card: #ffffff;
+  --card-border: #e3e9de;
+
+  --primary: var(--forest-700);
+  --primary-hover: var(--forest-800);
+  --primary-foreground: #ffffff;
+
+  --accent-amber: #b4601f;
+  --accent-amber-bg: #fbf0e1;
+  --danger: #a13a32;
+  --danger-bg: #f8e9e7;
+  --success: var(--forest-600);
+  --success-bg: var(--forest-100);
 }
 
 @theme inline {
+  --color-forest-900: var(--forest-900);
+  --color-forest-800: var(--forest-800);
+  --color-forest-700: var(--forest-700);
+  --color-forest-600: var(--forest-600);
+  --color-forest-500: var(--forest-500);
+  --color-forest-100: var(--forest-100);
+  --color-forest-50: var(--forest-50);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-foreground-muted: var(--foreground-muted);
+  --color-card: var(--card);
+  --color-card-border: var(--card-border);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent-amber: var(--accent-amber);
+  --color-accent-amber-bg: var(--accent-amber-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+/* This is a single-purpose private business dashboard — a fixed light theme
+   keeps financial figures and status colours unambiguous, so no dark mode. */
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
 }
