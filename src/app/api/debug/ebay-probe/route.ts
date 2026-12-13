@@ -13,7 +13,7 @@ export async function GET() {
     const today = new Date();
     const from = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
     const filter = `transactionDate:[${from}..${today.toISOString()}]`;
-    const url = `https://api.ebay.com/sell/finances/v1/transaction?limit=20&filter=${encodeURIComponent(filter)}`;
+    const url = `https://apiz.ebay.com/sell/finances/v1/transaction?limit=20&filter=${encodeURIComponent(filter)}`;
     const res = await fetch(url, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
