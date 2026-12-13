@@ -18,9 +18,12 @@ export const EBAY_OAUTH = {
     : "https://api.ebay.com/identity/v1/oauth2/token",
 };
 
+// Both api.ebay.com and apiz.ebay.com are listed as valid Production servers in
+// the Fulfillment API spec, but in practice apiz.ebay.com 404s on GET /order for
+// this seller account (confirmed via direct probe) — only api.ebay.com works.
 export const EBAY_FULFILLMENT_BASE = isSandbox
   ? "https://api.sandbox.ebay.com/sell/fulfillment/v1"
-  : "https://apiz.ebay.com/sell/fulfillment/v1";
+  : "https://api.ebay.com/sell/fulfillment/v1";
 
 // No sandbox server exists for this API per the spec — always production.
 export const EBAY_FINANCES_BASE = "https://apiz.ebay.com/sell/finances/v1";
