@@ -78,33 +78,43 @@ export async function runGmailSync(): Promise<{ processed: number; matched: numb
 
     // Retry-match previously-unmatched receipts: an AusPost email can arrive (and get parsed)
     // before its order exists yet, or before eBay sync was fixed — those stay UNMATCHED forever
-    // unless we periodically re-check them against whatever orders exist now.
+    // unless we periodically re-check them against whatever orders exist now. Batched (one query
+    // for all candidate orders) rather than one lookup per receipt, to stay within the cron
+    // function's time budget as the backlog grows.
     const stillUnmatched = await prisma.emailReceipt.findMany({
       where: { parseStatus: "UNMATCHED", matchedOrderId: null, extractedTrackingNumber: { not: null } },
     });
-    for (const receipt of stillUnmatched) {
-      const order = await prisma.order.findFirst({
-        where: { trackingNumber: receipt.extractedTrackingNumber },
+    if (stillUnmatched.length > 0) {
+      const trackingNumbers = stillUnmatched
+        .map((r) => r.extractedTrackingNumber)
+        .filter((t): t is string => t !== null);
+      const candidateOrders = await prisma.order.findMany({
+        where: { trackingNumber: { in: trackingNumbers } },
       });
-      if (!order || receipt.extractedCostAmount === null) continue;
+      const orderByTracking = new Map(candidateOrders.map((o) => [o.trackingNumber, o]));
 
-      await prisma.emailReceipt.update({
-        where: { id: receipt.id },
-        data: { matchedOrderId: order.id, parseStatus: "MATCHED" },
-      });
-      await prisma.postage.upsert({
-        where: { orderId: order.id },
-        create: {
-          orderId: order.id,
-          cost: receipt.extractedCostAmount,
-          source: "AUSPOST_EMAIL",
-          trackingNumber: receipt.extractedTrackingNumber,
-          purchasedAt: receipt.receivedAt,
-          matchedReceiptId: receipt.id,
-        },
-        update: {},
-      });
-      matched += 1;
+      for (const receipt of stillUnmatched) {
+        const order = receipt.extractedTrackingNumber ? orderByTracking.get(receipt.extractedTrackingNumber) : undefined;
+        if (!order || receipt.extractedCostAmount === null) continue;
+
+        await prisma.emailReceipt.update({
+          where: { id: receipt.id },
+          data: { matchedOrderId: order.id, parseStatus: "MATCHED" },
+        });
+        await prisma.postage.upsert({
+          where: { orderId: order.id },
+          create: {
+            orderId: order.id,
+            cost: receipt.extractedCostAmount,
+            source: "AUSPOST_EMAIL",
+            trackingNumber: receipt.extractedTrackingNumber,
+            purchasedAt: receipt.receivedAt,
+            matchedReceiptId: receipt.id,
+          },
+          update: {},
+        });
+        matched += 1;
+      }
     }
 
     await prisma.syncLog.update({

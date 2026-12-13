@@ -172,6 +172,15 @@ async function applyTransactions(accessToken: string, from: Date, to: Date) {
     if (offset >= total || transactions.length === 0) break;
   }
 
+  // Batch-resolve every order these transactions could reference in one query, rather than
+  // one lookup per transaction — this is what pushed the cron job over its time budget as
+  // transaction volume grew.
+  const orderIds = [...new Set(all.map(transactionOrderId).filter((id): id is string => id !== null))];
+  const matchedOrders = orderIds.length
+    ? await prisma.order.findMany({ where: { marketplace: "EBAY", marketplaceOrderId: { in: orderIds } } })
+    : [];
+  const orderByMarketplaceId = new Map(matchedOrders.map((o) => [o.marketplaceOrderId, o]));
+
   // Shipping-label and ad-fee charges can recur per order (a relabel, several days of a
   // promoted-listings run), so aggregate across the whole window before writing anything —
   // a per-transaction upsert would let a later row silently clobber an earlier one.
@@ -182,9 +191,7 @@ async function applyTransactions(accessToken: string, from: Date, to: Date) {
     const orderId = transactionOrderId(txn);
     if (!orderId) continue; // not attributable to any order (e.g. a payout TRANSFER)
 
-    const order = await prisma.order.findUnique({
-      where: { marketplace_marketplaceOrderId: { marketplace: "EBAY", marketplaceOrderId: orderId } },
-    });
+    const order = orderByMarketplaceId.get(orderId);
     if (!order) continue; // order sync will pick it up next run
 
     if (txn.transactionType === "SALE") {
@@ -234,9 +241,7 @@ async function applyTransactions(accessToken: string, from: Date, to: Date) {
 
   for (const [orderId, total] of shippingLabelTotalByOrder) {
     if (total <= 0) continue;
-    const order = await prisma.order.findUnique({
-      where: { marketplace_marketplaceOrderId: { marketplace: "EBAY", marketplaceOrderId: orderId } },
-    });
+    const order = orderByMarketplaceId.get(orderId);
     if (!order) continue;
     // Absence of any SHIPPING_LABEL transaction means "not paid via an eBay label" — NOT
     // "postage cost is zero". Leave it UNKNOWN so the AusPost email-matching pipeline is
@@ -250,9 +255,7 @@ async function applyTransactions(accessToken: string, from: Date, to: Date) {
 
   for (const [orderId, total] of adFeeTotalByOrder) {
     if (total <= 0) continue;
-    const order = await prisma.order.findUnique({
-      where: { marketplace_marketplaceOrderId: { marketplace: "EBAY", marketplaceOrderId: orderId } },
-    });
+    const order = orderByMarketplaceId.get(orderId);
     if (!order) continue;
     await prisma.fee.upsert({
       where: { id: `ebay-adfee-${orderId}` },
