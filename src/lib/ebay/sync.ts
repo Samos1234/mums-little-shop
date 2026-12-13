@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { refreshAccessToken, fetchOrders, fetchShippingFulfillments, fetchOrderEarnings, type EbayOrder } from "./client";
+import { refreshAccessToken, fetchOrders, fetchShippingFulfillments, fetchTransactions, type EbayOrder } from "./client";
 
 function amountValue(amount?: string | { value: string } | null): number | null {
   if (amount == null) return null;
@@ -22,7 +22,7 @@ function earliestShipByDate(order: EbayOrder): Date | null {
   return new Date(Math.min(...dates.map((d) => d.getTime())));
 }
 
-export async function getValidAccessToken(): Promise<string> {
+async function getValidAccessToken(): Promise<string> {
   const credential = await prisma.integrationCredential.findUnique({ where: { provider: "EBAY" } });
   if (!credential) throw new Error("eBay is not connected yet");
 
@@ -141,76 +141,81 @@ async function upsertOrder(accessToken: string, ebayOrder: EbayOrder) {
   return order.id;
 }
 
-async function applyOrderEarnings(accessToken: string, from: Date, to: Date) {
+async function applyTransactions(accessToken: string, from: Date, to: Date) {
   let offset = 0;
   const limit = 200;
   for (;;) {
-    const { orders, total } = await fetchOrderEarnings(accessToken, {
-      orderCreationDateFrom: from,
-      orderCreationDateTo: to,
+    const { transactions, total } = await fetchTransactions(accessToken, {
+      transactionDateFrom: from,
+      transactionDateTo: to,
       limit,
       offset,
     });
 
-    for (const earning of orders) {
+    for (const txn of transactions) {
+      if (!txn.orderId) continue; // e.g. NON_SALE_CHARGE (promoted listings ad fees) — not order-level
+
       const order = await prisma.order.findUnique({
-        where: { marketplace_marketplaceOrderId: { marketplace: "EBAY", marketplaceOrderId: earning.orderId } },
+        where: { marketplace_marketplaceOrderId: { marketplace: "EBAY", marketplaceOrderId: txn.orderId } },
       });
       if (!order) continue; // order sync will pick it up next run
 
-      const expenses = earning.orderEarningsSummary?.expenses;
-      const marketplaceFees = amountValue(expenses?.marketplaceFees);
-      const donations = amountValue(expenses?.donations);
-      const shippingLabelCost = amountValue(expenses?.shippingLabels);
+      if (txn.transactionType === "SALE") {
+        const marketplaceFees = amountValue(txn.totalFeeAmount);
+        if (marketplaceFees !== null && marketplaceFees !== 0) {
+          await prisma.fee.upsert({
+            where: { id: `ebay-fee-${txn.orderId}` },
+            create: {
+              id: `ebay-fee-${txn.orderId}`,
+              orderId: order.id,
+              type: "FINAL_VALUE_FEE",
+              amount: marketplaceFees,
+              description: "eBay marketplace fees",
+              source: "EBAY_API",
+            },
+            update: { amount: marketplaceFees },
+          });
+        }
 
-      if (marketplaceFees !== null && marketplaceFees !== 0) {
-        await prisma.fee.upsert({
-          where: { id: `ebay-fee-${earning.orderId}` },
-          create: {
-            id: `ebay-fee-${earning.orderId}`,
-            orderId: order.id,
-            type: "FINAL_VALUE_FEE",
-            amount: marketplaceFees,
-            description: "eBay marketplace fees",
-            source: "EBAY_API",
-          },
-          update: { amount: marketplaceFees },
-        });
+        const donations = (txn.orderLineItems ?? []).flatMap((li) => li.donations ?? []);
+        const donationTotal = donations.reduce((sum, d) => sum + (amountValue(d.amount) ?? 0), 0);
+        if (donationTotal > 0) {
+          await prisma.fee.upsert({
+            where: { id: `ebay-donation-${txn.orderId}` },
+            create: {
+              id: `ebay-donation-${txn.orderId}`,
+              orderId: order.id,
+              type: "OTHER_FEE",
+              amount: donationTotal,
+              description: "Charity donation",
+              source: "EBAY_API",
+            },
+            update: { amount: donationTotal },
+          });
+        }
       }
 
-      if (donations !== null && donations !== 0) {
-        await prisma.fee.upsert({
-          where: { id: `ebay-donation-${earning.orderId}` },
-          create: {
-            id: `ebay-donation-${earning.orderId}`,
-            orderId: order.id,
-            type: "OTHER_FEE",
-            amount: donations,
-            description: "Charity donation",
-            source: "EBAY_API",
-          },
-          update: { amount: donations },
-        });
-      }
-
-      // A $0/absent shippingLabels figure means "not paid via an eBay label" — NOT "postage cost is
-      // zero". Leave it UNKNOWN so the AusPost email-matching pipeline is still responsible for it.
-      if (shippingLabelCost !== null && shippingLabelCost > 0) {
-        await prisma.postage.upsert({
-          where: { orderId: order.id },
-          create: {
-            orderId: order.id,
-            cost: shippingLabelCost,
-            source: "EBAY_LABEL",
-            purchasedAt: new Date(earning.orderCreationDate),
-          },
-          update: { cost: shippingLabelCost, source: "EBAY_LABEL" },
-        });
+      // Absence of a SHIPPING_LABEL transaction means "not paid via an eBay label" — NOT "postage
+      // cost is zero". Leave it UNKNOWN so the AusPost email-matching pipeline is still responsible.
+      if (txn.transactionType === "SHIPPING_LABEL") {
+        const shippingLabelCost = amountValue(txn.amount);
+        if (shippingLabelCost !== null && shippingLabelCost > 0) {
+          await prisma.postage.upsert({
+            where: { orderId: order.id },
+            create: {
+              orderId: order.id,
+              cost: shippingLabelCost,
+              source: "EBAY_LABEL",
+              purchasedAt: order.orderDate,
+            },
+            update: { cost: shippingLabelCost, source: "EBAY_LABEL" },
+          });
+        }
       }
     }
 
     offset += limit;
-    if (offset >= total || orders.length === 0) break;
+    if (offset >= total || transactions.length === 0) break;
   }
 }
 
@@ -243,10 +248,11 @@ export async function runEbaySync(): Promise<{ ordersProcessed: number }> {
       if (offset >= total || orders.length === 0) break;
     }
 
-    // Finances API only covers the last 12 months per call — clamp accordingly.
+    // Defensive clamp in case windowStart is ever far in the past (it never should be in practice,
+    // since financial tracking starts 1 Dec 2026) — avoids an unbounded Finances API date range.
     const twelveMonthsAgo = new Date(windowEnd.getTime() - 364 * 24 * 60 * 60 * 1000);
-    const earningsFrom = windowStart > twelveMonthsAgo ? windowStart : twelveMonthsAgo;
-    await applyOrderEarnings(accessToken, earningsFrom, windowEnd);
+    const transactionsFrom = windowStart > twelveMonthsAgo ? windowStart : twelveMonthsAgo;
+    await applyTransactions(accessToken, transactionsFrom, windowEnd);
 
     await prisma.syncLog.update({
       where: { id: log.id },

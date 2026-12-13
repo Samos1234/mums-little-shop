@@ -26,13 +26,17 @@ export const EBAY_FULFILLMENT_BASE = isSandbox
   : "https://api.ebay.com/sell/fulfillment/v1";
 
 // No sandbox server exists for this API per the spec — always production.
+// Unlike Fulfillment, apiz.ebay.com is the host that actually works here — api.ebay.com
+// 404s on every Finances route (confirmed via direct probe).
 export const EBAY_FINANCES_BASE = "https://apiz.ebay.com/sell/finances/v1";
 
 // Read-only scopes only — this app never creates listings, ships, or issues refunds via eBay's API.
 // sell.finances.earnings.read was dropped: eBay's live OAuth consent screen rejected the whole
-// authorize request with a generic invalid_request error when it was included, confirming it's not
-// actually a grantable top-level scope despite appearing in the Finances API spec's security block.
-// getOrderEarnings works fine under sell.finances alone.
+// authorize request with it included. Per the Finances API spec, getOrderEarnings (the endpoint
+// that scope unlocks) is restricted to US/HK/CN sellers via a manual "application growth check" —
+// it was never going to work for an Australian seller anyway. GET /transaction (plain
+// sell.finances scope, no region gate) covers the same fee/shipping-label data instead — see
+// applyTransactions in sync.ts.
 export const EBAY_SCOPES = [
   "https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly",
   "https://api.ebay.com/oauth/api_scope/sell.finances",

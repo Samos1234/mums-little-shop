@@ -125,36 +125,33 @@ export async function fetchShippingFulfillments(
 
 // --- Sell Finances API -------------------------------------------------------
 // No sandbox server exists for this API — see config.ts.
+// Uses GET /transaction (plain "sell.finances" scope, no region gate) rather than
+// GET /order_earnings (restricted to US/HK/CN sellers) — see config.ts.
 
-export type EbayOrderEarning = {
-  orderId: string;
-  orderCreationDate: string;
-  orderEarningsSummary?: {
-    grossAmount?: { value: string };
-    orderEarnings?: { value: string };
-    expenses?: {
-      value?: string;
-      currency?: string;
-      marketplaceFees?: string | { value: string };
-      shippingLabels?: string | { value: string };
-      donations?: string | { value: string };
-    };
-    refunds?: { value: string };
-  };
+export type EbayTransaction = {
+  transactionId: string;
+  transactionType: string;
+  orderId?: string;
+  amount?: { value: string; currency: string };
+  totalFeeAmount?: { value: string };
+  orderLineItems?: Array<{
+    marketplaceFees?: Array<{ feeType: string; amount: { value: string } }>;
+    donations?: Array<{ amount: { value: string } }>;
+  }>;
 };
 
-export async function fetchOrderEarnings(
+export async function fetchTransactions(
   accessToken: string,
-  opts: { orderCreationDateFrom?: Date; orderCreationDateTo?: Date; limit?: number; offset?: number },
-): Promise<{ orders: EbayOrderEarning[]; total: number }> {
+  opts: { transactionDateFrom?: Date; transactionDateTo?: Date; limit?: number; offset?: number },
+): Promise<{ transactions: EbayTransaction[]; total: number }> {
   const params: Record<string, string> = {
     limit: String(opts.limit ?? 200),
     offset: String(opts.offset ?? 0),
   };
-  if (opts.orderCreationDateFrom) {
-    const to = opts.orderCreationDateTo?.toISOString() ?? "";
-    params.filter = `orderCreationDate:[${opts.orderCreationDateFrom.toISOString()}..${to}]`;
+  if (opts.transactionDateFrom) {
+    const to = opts.transactionDateTo?.toISOString() ?? new Date().toISOString();
+    params.filter = `transactionDate:[${opts.transactionDateFrom.toISOString()}..${to}]`;
   }
-  const data = await authedGet(EBAY_FINANCES_BASE, "/order_earnings", accessToken, params);
-  return { orders: data?.orders ?? [], total: data?.total ?? 0 };
+  const data = await authedGet(EBAY_FINANCES_BASE, "/transaction", accessToken, params);
+  return { transactions: data?.transactions ?? [], total: data?.total ?? 0 };
 }
