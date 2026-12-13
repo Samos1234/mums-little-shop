@@ -69,40 +69,33 @@ export default async function OrderDetailPage({
             ))}
           </tbody>
         </table>
+
+        {/* Right next to item cost entry — if eBay didn't already supply postage cost
+            automatically (e.g. she posted it herself via Australia Post, not an eBay label),
+            this is the one other figure she ever needs to type in by hand. */}
+        <div className="mt-3 flex items-center justify-between border-t border-card-border pt-3 text-sm">
+          <span className="text-foreground-muted">Postage cost</span>
+          {order.postage?.cost != null ? (
+            <span className="flex items-center gap-2">
+              <span className="tabular-nums">{formatAUD(order.postage.cost)}</span>
+              <Badge tone="success">{POSTAGE_SOURCE_LABEL[order.postage.source]}</Badge>
+            </span>
+          ) : (
+            <PostageCostField orderId={order.id} />
+          )}
+        </div>
       </Card>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Card className="p-5">
-          <h2 className="mb-3 text-base font-semibold text-foreground">Dispatch</h2>
-          <dl className="space-y-2 text-sm">
-            <Row label="Status" value={order.status.replace(/_/g, " ")} />
-            <Row label="Dispatch by" value={order.dispatchByDate ? formatMelbourneDate(order.dispatchByDate) : "—"} />
-            <Row label="Dispatched" value={order.dispatchedDate ? formatMelbourneDate(order.dispatchedDate) : "Not yet"} />
-            <Row label="Tracking" value={order.trackingNumber ?? "—"} />
-            <Row label="Carrier" value={order.carrier ?? "—"} />
-          </dl>
-        </Card>
-
-        <Card className="p-5">
-          <h2 className="mb-3 text-base font-semibold text-foreground">Postage cost</h2>
-          {order.postage?.cost != null ? (
-            <>
-              <p className="text-2xl font-semibold tabular-nums text-foreground">
-                {formatAUD(order.postage.cost)}
-              </p>
-              <Badge tone="success">{POSTAGE_SOURCE_LABEL[order.postage.source]}</Badge>
-            </>
-          ) : (
-            <>
-              <p className="text-2xl font-semibold text-accent-amber">Pending</p>
-              <Badge tone="warning">{POSTAGE_SOURCE_LABEL[order.postage?.source ?? "UNKNOWN"]}</Badge>
-              <div className="mt-2">
-                <PostageCostField orderId={order.id} />
-              </div>
-            </>
-          )}
-        </Card>
-      </div>
+      <Card className="p-5">
+        <h2 className="mb-3 text-base font-semibold text-foreground">Dispatch</h2>
+        <dl className="space-y-2 text-sm">
+          <Row label="Status" value={order.status.replace(/_/g, " ")} />
+          <Row label="Dispatch by" value={order.dispatchByDate ? formatMelbourneDate(order.dispatchByDate) : "—"} />
+          <Row label="Dispatched" value={order.dispatchedDate ? formatMelbourneDate(order.dispatchedDate) : "Not yet"} />
+          <Row label="Tracking" value={order.trackingNumber ?? "—"} />
+          <Row label="Carrier" value={order.carrier ?? "—"} />
+        </dl>
+      </Card>
 
       <Card className="p-5">
         <h2 className="mb-3 text-base font-semibold text-foreground">Profit breakdown</h2>

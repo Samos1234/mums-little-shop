@@ -6,21 +6,9 @@ import { Button } from "@/components/Button";
 
 export function PostageCostField({ orderId }: { orderId: string }) {
   const router = useRouter();
-  const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (!editing) {
-    return (
-      <button
-        onClick={() => setEditing(true)}
-        className="text-xs text-foreground-muted underline hover:text-primary"
-      >
-        Enter it myself
-      </button>
-    );
-  }
 
   async function handleSave() {
     const amount = Number(value);
@@ -47,7 +35,7 @@ export function PostageCostField({ orderId }: { orderId: string }) {
   }
 
   return (
-    <div className="mt-2 flex items-center gap-2">
+    <div className="flex items-center gap-2">
       <span className="text-foreground-muted">$</span>
       <input
         type="number"
