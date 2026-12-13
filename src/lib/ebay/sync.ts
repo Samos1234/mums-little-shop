@@ -22,7 +22,7 @@ function earliestShipByDate(order: EbayOrder): Date | null {
   return new Date(Math.min(...dates.map((d) => d.getTime())));
 }
 
-async function getValidAccessToken(): Promise<string> {
+export async function getValidAccessToken(): Promise<string> {
   const credential = await prisma.integrationCredential.findUnique({ where: { provider: "EBAY" } });
   if (!credential) throw new Error("eBay is not connected yet");
 
