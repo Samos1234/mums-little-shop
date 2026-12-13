@@ -4,24 +4,40 @@ import { prisma } from "@/lib/prisma";
 
 // One-off, temporary route to apply the "remove Gmail integration" migration to
 // production (this app has no CI/CD migration step, so schema changes are applied
-// this way — see AGENTS.md-adjacent session notes). Deleted once run successfully.
-export async function POST(request: NextRequest) {
-  if (!isAuthorizedCronRequest(request)) {
-    return NextResponse.json({ error: "Not authorized" }, { status: 401 });
-  }
+// this way). Deleted once run successfully.
 
+async function readCounts() {
   const [gmailCredential, gmailSyncLogs, emailReceipts, auspostEmailPostage] = await Promise.all([
     prisma.$queryRawUnsafe<{ count: bigint }[]>(`SELECT count(*) FROM "IntegrationCredential" WHERE provider = 'GMAIL'`),
     prisma.$queryRawUnsafe<{ count: bigint }[]>(`SELECT count(*) FROM "SyncLog" WHERE integration = 'GMAIL'`),
     prisma.$queryRawUnsafe<{ count: bigint }[]>(`SELECT count(*) FROM "EmailReceipt"`),
     prisma.$queryRawUnsafe<{ count: bigint }[]>(`SELECT count(*) FROM "Postage" WHERE source = 'AUSPOST_EMAIL'`),
   ]);
-  const before = {
+  return {
     gmailCredential: Number(gmailCredential[0].count),
     gmailSyncLogs: Number(gmailSyncLogs[0].count),
     emailReceipts: Number(emailReceipts[0].count),
     auspostEmailPostage: Number(auspostEmailPostage[0].count),
   };
+}
+
+export async function GET(request: NextRequest) {
+  if (!isAuthorizedCronRequest(request)) {
+    return NextResponse.json({ error: "Not authorized" }, { status: 401 });
+  }
+  try {
+    return NextResponse.json({ state: await readCounts() });
+  } catch (err) {
+    return NextResponse.json({ error: String(err) }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  if (!isAuthorizedCronRequest(request)) {
+    return NextResponse.json({ error: "Not authorized" }, { status: 401 });
+  }
+
+  const before = await readCounts();
 
   const statements = [
     `DELETE FROM "IntegrationCredential" WHERE provider = 'GMAIL'`,
@@ -57,7 +73,10 @@ export async function POST(request: NextRequest) {
   ];
 
   try {
-    await prisma.$transaction(statements.map((sql) => prisma.$executeRawUnsafe(sql)));
+    await prisma.$transaction(
+      statements.map((sql) => prisma.$executeRawUnsafe(sql)),
+      { timeout: 30000, maxWait: 10000 },
+    );
     return NextResponse.json({ ok: true, before });
   } catch (err) {
     return NextResponse.json({ ok: false, before, error: String(err) }, { status: 500 });
