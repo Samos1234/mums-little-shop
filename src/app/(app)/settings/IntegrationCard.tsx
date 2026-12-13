@@ -13,7 +13,7 @@ export function IntegrationCard({
   connectedSince,
   lastError,
 }: {
-  provider: "ebay" | "gmail";
+  provider: "ebay";
   title: string;
   description: string;
   connected: boolean;

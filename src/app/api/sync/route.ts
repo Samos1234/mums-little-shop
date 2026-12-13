@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { runEbaySync } from "@/lib/ebay/sync";
-import { runGmailSync } from "@/lib/gmail/sync";
 
 // Session-authenticated (via middleware) manual refresh, for the dashboard's
 // "Sync now" button — the daily cron job is the guaranteed background sync,
@@ -14,14 +13,6 @@ export async function POST() {
       results.ebay = await runEbaySync();
     } catch (err) {
       results.ebay = { error: String(err) };
-    }
-  }
-
-  if (await prisma.integrationCredential.findUnique({ where: { provider: "GMAIL" } })) {
-    try {
-      results.gmail = await runGmailSync();
-    } catch (err) {
-      results.gmail = { error: String(err) };
     }
   }
 

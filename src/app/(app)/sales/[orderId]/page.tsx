@@ -10,7 +10,6 @@ import { PostageCostField } from "./PostageCostField";
 
 const POSTAGE_SOURCE_LABEL: Record<string, string> = {
   EBAY_LABEL: "eBay label (automatic)",
-  AUSPOST_EMAIL: "Australia Post receipt (automatic)",
   MANUAL: "Entered manually",
   UNKNOWN: "Not yet known",
 };

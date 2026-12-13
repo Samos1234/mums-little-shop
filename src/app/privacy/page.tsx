@@ -23,12 +23,6 @@ export default function PrivacyPage() {
           </p>
           <ul className="list-disc space-y-2 pl-5">
             <li>
-              <strong>Gmail (read-only):</strong> the app reads only the messages under a
-              single Gmail label the account owner chooses (used to pick up Australia Post
-              postage receipt emails). No other emails are read, modified, or sent, and
-              nothing is deleted.
-            </li>
-            <li>
               <strong>eBay (read-only):</strong> the app reads order, fee, and postage data
               from the connected eBay seller account via eBay&apos;s own API, to calculate
               profit on each sale. It never creates listings, ships items, or issues

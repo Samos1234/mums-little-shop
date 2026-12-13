@@ -1,6 +1,6 @@
 // Local development/demo data only — never run against a real deployment.
 // Gives the dashboard, sales list and order detail pages realistic data to render
-// while building, without needing eBay/Gmail connected yet.
+// while building, without needing eBay connected yet.
 import { prisma } from "../src/lib/prisma";
 
 const BUYERS = ["kylie_m82", "shopaholic_sue", "tradey_tim", "vintage_fan", "thrift_queen"];
@@ -49,7 +49,7 @@ async function main() {
       dispatchByDaysFromNow: null,
       items: [{ title: "Leather handbag, tan", unitPrice: 45, cost: null }],
       shipping: 12,
-      postage: { cost: 11.5, source: "AUSPOST_EMAIL" as const },
+      postage: { cost: 11.5, source: "MANUAL" as const },
       trackingNumber: "AP123456789AU",
     },
     {
