@@ -3,7 +3,7 @@ import { jwtVerify } from "jose";
 import { SESSION_COOKIE } from "@/lib/sessionCookie";
 
 // Paths that don't require a logged-in session.
-const PUBLIC_PATHS = ["/login"];
+const PUBLIC_PATHS = ["/login", "/privacy"];
 // Cron routes authenticate via CRON_SECRET inside the handler, not a user session.
 // The eBay account-deletion webhook authenticates via its own secret URL token.
 const PUBLIC_API_PREFIXES = ["/api/auth/login", "/api/cron/", "/api/webhooks/ebay/"];
