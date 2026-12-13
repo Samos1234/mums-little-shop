@@ -5,6 +5,7 @@ import { formatAUD } from "@/lib/money";
 import { formatMelbourneDate } from "@/lib/time";
 import { computeProfit, type OrderWithDetails } from "@/lib/orderMetrics";
 import { prisma } from "@/lib/prisma";
+import { DeleteOrderButton } from "./DeleteOrderButton";
 
 const PAGE_SIZE = 25;
 
@@ -36,12 +37,13 @@ export default async function SalesPage({
 
   const [orders, total] = await Promise.all([
     prisma.order.findMany({
+      where: { excludedAt: null },
       include: { lineItems: true, fees: true, postage: true, refunds: true },
       orderBy: { orderDate: "desc" },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
-    prisma.order.count(),
+    prisma.order.count({ where: { excludedAt: null } }),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -63,17 +65,20 @@ export default async function SalesPage({
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Revenue</th>
                   <th className="px-4 py-3 text-right">Profit</th>
+                  <th className="w-8 px-4 py-3"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-card-border">
                 {(orders as OrderWithDetails[]).map((order) => {
                   const breakdown = computeProfit(order);
+                  const itemLabel =
+                    (order.lineItems[0]?.title ?? order.marketplaceOrderId) +
+                    (order.lineItems.length > 1 ? ` + ${order.lineItems.length - 1} more` : "");
                   return (
                     <tr key={order.id} className="hover:bg-forest-50">
                       <td className="px-4 py-3">
                         <Link href={`/sales/${order.id}`} className="font-medium text-foreground hover:text-primary">
-                          {order.lineItems[0]?.title ?? order.marketplaceOrderId}
-                          {order.lineItems.length > 1 ? ` + ${order.lineItems.length - 1} more` : ""}
+                          {itemLabel}
                         </Link>
                       </td>
                       <td className="px-4 py-3 text-foreground-muted">
@@ -93,6 +98,9 @@ export default async function SalesPage({
                         ) : (
                           <span className="text-accent-amber">Pending</span>
                         )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <DeleteOrderButton orderId={order.id} itemLabel={itemLabel} />
                       </td>
                     </tr>
                   );

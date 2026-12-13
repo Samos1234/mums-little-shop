@@ -51,7 +51,7 @@ export async function getDashboardStats(period: PeriodKey): Promise<DashboardSta
 
 export async function getStatsForRange(start: Date, end: Date, label: string): Promise<DashboardStats> {
   const orders = await prisma.order.findMany({
-    where: { orderDate: { gte: start, lte: end } },
+    where: { orderDate: { gte: start, lte: end }, excludedAt: null },
     include: ORDER_INCLUDE,
   });
 
@@ -92,7 +92,7 @@ export type NeedsAttentionOrder = {
 /** Orders that need mum's attention right now: overdue/due-soon dispatch, or missing item cost on older orders. */
 export async function getNeedsAttentionOrders(): Promise<NeedsAttentionOrder[]> {
   const orders = await prisma.order.findMany({
-    where: { status: "AWAITING_SHIPMENT" },
+    where: { status: "AWAITING_SHIPMENT", excludedAt: null },
     include: ORDER_INCLUDE,
     orderBy: { dispatchByDate: "asc" },
     take: 25,

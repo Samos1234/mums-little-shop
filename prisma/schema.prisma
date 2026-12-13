@@ -63,6 +63,12 @@ model Order {
 
   rawPayload            Json?
 
+  // Set when mum removes an order that isn't really part of her bookkeeping
+  // (e.g. she sold something on behalf of family, not her own stock). Hidden
+  // from the sales list and all totals, but kept so a re-sync from eBay (which
+  // still has the real order forever) never silently un-deletes it.
+  excludedAt            DateTime?
+
   createdAt             DateTime    @default(now())
   updatedAt              DateTime    @updatedAt
 
