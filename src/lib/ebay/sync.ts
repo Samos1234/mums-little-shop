@@ -1,6 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { refreshAccessToken, fetchOrders, fetchShippingFulfillments, fetchTransactions, type EbayOrder } from "./client";
+import {
+  refreshAccessToken,
+  fetchOrders,
+  fetchShippingFulfillments,
+  fetchTransactions,
+  type EbayOrder,
+  type EbayTransaction,
+} from "./client";
 
 function amountValue(amount?: string | { value: string } | null): number | null {
   if (amount == null) return null;
@@ -141,7 +148,16 @@ async function upsertOrder(accessToken: string, ebayOrder: EbayOrder) {
   return order.id;
 }
 
+function transactionOrderId(txn: EbayTransaction): string | null {
+  if (txn.orderId) return txn.orderId;
+  // NON_SALE_CHARGE (e.g. Promoted Listings ad fees) has no top-level orderId —
+  // the order it relates to is only given via a reference entry instead.
+  const ref = (txn.references ?? []).find((r) => r.referenceType === "ORDER_ID");
+  return ref?.referenceId ?? null;
+}
+
 async function applyTransactions(accessToken: string, from: Date, to: Date) {
+  const all: EbayTransaction[] = [];
   let offset = 0;
   const limit = 200;
   for (;;) {
@@ -151,71 +167,105 @@ async function applyTransactions(accessToken: string, from: Date, to: Date) {
       limit,
       offset,
     });
-
-    for (const txn of transactions) {
-      if (!txn.orderId) continue; // e.g. NON_SALE_CHARGE (promoted listings ad fees) — not order-level
-
-      const order = await prisma.order.findUnique({
-        where: { marketplace_marketplaceOrderId: { marketplace: "EBAY", marketplaceOrderId: txn.orderId } },
-      });
-      if (!order) continue; // order sync will pick it up next run
-
-      if (txn.transactionType === "SALE") {
-        const marketplaceFees = amountValue(txn.totalFeeAmount);
-        if (marketplaceFees !== null && marketplaceFees !== 0) {
-          await prisma.fee.upsert({
-            where: { id: `ebay-fee-${txn.orderId}` },
-            create: {
-              id: `ebay-fee-${txn.orderId}`,
-              orderId: order.id,
-              type: "FINAL_VALUE_FEE",
-              amount: marketplaceFees,
-              description: "eBay marketplace fees",
-              source: "EBAY_API",
-            },
-            update: { amount: marketplaceFees },
-          });
-        }
-
-        const donations = (txn.orderLineItems ?? []).flatMap((li) => li.donations ?? []);
-        const donationTotal = donations.reduce((sum, d) => sum + (amountValue(d.amount) ?? 0), 0);
-        if (donationTotal > 0) {
-          await prisma.fee.upsert({
-            where: { id: `ebay-donation-${txn.orderId}` },
-            create: {
-              id: `ebay-donation-${txn.orderId}`,
-              orderId: order.id,
-              type: "OTHER_FEE",
-              amount: donationTotal,
-              description: "Charity donation",
-              source: "EBAY_API",
-            },
-            update: { amount: donationTotal },
-          });
-        }
-      }
-
-      // Absence of a SHIPPING_LABEL transaction means "not paid via an eBay label" — NOT "postage
-      // cost is zero". Leave it UNKNOWN so the AusPost email-matching pipeline is still responsible.
-      if (txn.transactionType === "SHIPPING_LABEL") {
-        const shippingLabelCost = amountValue(txn.amount);
-        if (shippingLabelCost !== null && shippingLabelCost > 0) {
-          await prisma.postage.upsert({
-            where: { orderId: order.id },
-            create: {
-              orderId: order.id,
-              cost: shippingLabelCost,
-              source: "EBAY_LABEL",
-              purchasedAt: order.orderDate,
-            },
-            update: { cost: shippingLabelCost, source: "EBAY_LABEL" },
-          });
-        }
-      }
-    }
-
+    all.push(...transactions);
     offset += limit;
     if (offset >= total || transactions.length === 0) break;
+  }
+
+  // Shipping-label and ad-fee charges can recur per order (a relabel, several days of a
+  // promoted-listings run), so aggregate across the whole window before writing anything —
+  // a per-transaction upsert would let a later row silently clobber an earlier one.
+  const shippingLabelTotalByOrder = new Map<string, number>();
+  const adFeeTotalByOrder = new Map<string, number>();
+
+  for (const txn of all) {
+    const orderId = transactionOrderId(txn);
+    if (!orderId) continue; // not attributable to any order (e.g. a payout TRANSFER)
+
+    const order = await prisma.order.findUnique({
+      where: { marketplace_marketplaceOrderId: { marketplace: "EBAY", marketplaceOrderId: orderId } },
+    });
+    if (!order) continue; // order sync will pick it up next run
+
+    if (txn.transactionType === "SALE") {
+      const marketplaceFees = amountValue(txn.totalFeeAmount);
+      if (marketplaceFees !== null && marketplaceFees !== 0) {
+        await prisma.fee.upsert({
+          where: { id: `ebay-fee-${orderId}` },
+          create: {
+            id: `ebay-fee-${orderId}`,
+            orderId: order.id,
+            type: "FINAL_VALUE_FEE",
+            amount: marketplaceFees,
+            description: "eBay marketplace fees",
+            source: "EBAY_API",
+          },
+          update: { amount: marketplaceFees },
+        });
+      }
+
+      const donations = (txn.orderLineItems ?? []).flatMap((li) => li.donations ?? []);
+      const donationTotal = donations.reduce((sum, d) => sum + (amountValue(d.amount) ?? 0), 0);
+      if (donationTotal > 0) {
+        await prisma.fee.upsert({
+          where: { id: `ebay-donation-${orderId}` },
+          create: {
+            id: `ebay-donation-${orderId}`,
+            orderId: order.id,
+            type: "OTHER_FEE",
+            amount: donationTotal,
+            description: "Charity donation",
+            source: "EBAY_API",
+          },
+          update: { amount: donationTotal },
+        });
+      }
+    } else if (txn.transactionType === "SHIPPING_LABEL") {
+      const cost = amountValue(txn.amount) ?? 0;
+      shippingLabelTotalByOrder.set(orderId, (shippingLabelTotalByOrder.get(orderId) ?? 0) + cost);
+    } else if (txn.transactionType === "NON_SALE_CHARGE") {
+      // Promoted Listings and other non-sale charges attributed to a specific order.
+      const cost = amountValue(txn.amount) ?? 0;
+      adFeeTotalByOrder.set(orderId, (adFeeTotalByOrder.get(orderId) ?? 0) + cost);
+    }
+    // REFUND is already covered by the Fulfillment order's own refund data (see upsertOrder).
+    // DISPUTE / CREDIT / TRANSFER are account-level, not order-level — intentionally skipped.
+  }
+
+  for (const [orderId, total] of shippingLabelTotalByOrder) {
+    if (total <= 0) continue;
+    const order = await prisma.order.findUnique({
+      where: { marketplace_marketplaceOrderId: { marketplace: "EBAY", marketplaceOrderId: orderId } },
+    });
+    if (!order) continue;
+    // Absence of any SHIPPING_LABEL transaction means "not paid via an eBay label" — NOT
+    // "postage cost is zero". Leave it UNKNOWN so the AusPost email-matching pipeline is
+    // still responsible for those orders.
+    await prisma.postage.upsert({
+      where: { orderId: order.id },
+      create: { orderId: order.id, cost: total, source: "EBAY_LABEL", purchasedAt: order.orderDate },
+      update: { cost: total, source: "EBAY_LABEL" },
+    });
+  }
+
+  for (const [orderId, total] of adFeeTotalByOrder) {
+    if (total <= 0) continue;
+    const order = await prisma.order.findUnique({
+      where: { marketplace_marketplaceOrderId: { marketplace: "EBAY", marketplaceOrderId: orderId } },
+    });
+    if (!order) continue;
+    await prisma.fee.upsert({
+      where: { id: `ebay-adfee-${orderId}` },
+      create: {
+        id: `ebay-adfee-${orderId}`,
+        orderId: order.id,
+        type: "AD_FEE",
+        amount: total,
+        description: "Promoted Listings fee",
+        source: "EBAY_API",
+      },
+      update: { amount: total },
+    });
   }
 }
 

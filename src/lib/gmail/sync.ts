@@ -76,6 +76,37 @@ export async function runGmailSync(): Promise<{ processed: number; matched: numb
       processed += 1;
     }
 
+    // Retry-match previously-unmatched receipts: an AusPost email can arrive (and get parsed)
+    // before its order exists yet, or before eBay sync was fixed — those stay UNMATCHED forever
+    // unless we periodically re-check them against whatever orders exist now.
+    const stillUnmatched = await prisma.emailReceipt.findMany({
+      where: { parseStatus: "UNMATCHED", matchedOrderId: null, extractedTrackingNumber: { not: null } },
+    });
+    for (const receipt of stillUnmatched) {
+      const order = await prisma.order.findFirst({
+        where: { trackingNumber: receipt.extractedTrackingNumber },
+      });
+      if (!order || receipt.extractedCostAmount === null) continue;
+
+      await prisma.emailReceipt.update({
+        where: { id: receipt.id },
+        data: { matchedOrderId: order.id, parseStatus: "MATCHED" },
+      });
+      await prisma.postage.upsert({
+        where: { orderId: order.id },
+        create: {
+          orderId: order.id,
+          cost: receipt.extractedCostAmount,
+          source: "AUSPOST_EMAIL",
+          trackingNumber: receipt.extractedTrackingNumber,
+          purchasedAt: receipt.receivedAt,
+          matchedReceiptId: receipt.id,
+        },
+        update: {},
+      });
+      matched += 1;
+    }
+
     await prisma.syncLog.update({
       where: { id: log.id },
       data: { status: "SUCCESS", finishedAt: new Date(), recordsProcessed: processed },

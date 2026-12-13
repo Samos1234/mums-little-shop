@@ -134,6 +134,11 @@ export type EbayTransaction = {
   orderId?: string;
   amount?: { value: string; currency: string };
   totalFeeAmount?: { value: string };
+  feeType?: string;
+  transactionMemo?: string;
+  // NON_SALE_CHARGE transactions (e.g. Promoted Listings ad fees) have no top-level orderId —
+  // the order they relate to is only given via a reference entry instead.
+  references?: Array<{ referenceId: string; referenceType: string }>;
   orderLineItems?: Array<{
     marketplaceFees?: Array<{ feeType: string; amount: { value: string } }>;
     donations?: Array<{ amount: { value: string } }>;
