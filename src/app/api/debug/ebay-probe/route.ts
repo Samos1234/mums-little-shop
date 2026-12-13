@@ -21,7 +21,13 @@ export async function GET() {
       },
     });
     const body = await res.text();
-    return NextResponse.json({ status: res.status, body: JSON.parse(body) });
+    let parsed: unknown = body;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      // leave as raw text
+    }
+    return NextResponse.json({ status: res.status, body: parsed });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
