@@ -6,13 +6,7 @@ import { SESSION_COOKIE } from "@/lib/sessionCookie";
 const PUBLIC_PATHS = ["/login", "/privacy"];
 // Cron routes authenticate via CRON_SECRET inside the handler, not a user session.
 // The eBay account-deletion webhook authenticates via its own secret URL token.
-// sync-health does the same (temporary; removed after use).
-const PUBLIC_API_PREFIXES = [
-  "/api/auth/login",
-  "/api/cron/",
-  "/api/webhooks/ebay/",
-  "/api/debug/sync-health",
-];
+const PUBLIC_API_PREFIXES = ["/api/auth/login", "/api/cron/", "/api/webhooks/ebay/"];
 
 function isPublic(pathname: string): boolean {
   if (PUBLIC_PATHS.includes(pathname)) return true;
